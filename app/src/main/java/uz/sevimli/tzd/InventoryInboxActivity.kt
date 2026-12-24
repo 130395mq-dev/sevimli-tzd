@@ -22,6 +22,11 @@ import kotlin.concurrent.thread
  */
 class InventoryInboxActivity : AppCompatActivity() {
 
+    private companion object {
+        /** Ro'yxat shuncha vaqtda bir jimgina tekshiriladi. */
+        const val POLL_MS = 15_000L
+    }
+
     private lateinit var b: ActivityInventoryInboxBinding
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,6 +53,38 @@ class InventoryInboxActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         load()   // sanoq saqlangandan keyin ro'yxat yangilanadi
+        handler.postDelayed(poll, POLL_MS)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(poll)
+    }
+
+    // Menejer kompyuterda sanoq ochsa — shu ekranda turgan xodimga o'zi
+    // chiqadi (ilgari chiqib qayta kirish kerak edi).
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var shown = ""
+    private var polling = false
+    private val poll = object : Runnable {
+        override fun run() {
+            loadQuietly()
+            handler.postDelayed(this, POLL_MS)
+        }
+    }
+
+    private fun loadQuietly() {
+        if (polling || b.loading.visibility == View.VISIBLE) return
+        polling = true
+        thread {
+            val result = Api.get(this, "inventory-open")
+            runOnUiThread {
+                polling = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (result is ApiResult.Success &&
+                    result.json.optJSONArray("inventories")?.toString() != shown) render(result.json)
+            }
+        }
     }
 
     private fun load() {
@@ -73,6 +110,8 @@ class InventoryInboxActivity : AppCompatActivity() {
     private fun render(json: org.json.JSONObject) {
         b.list.removeAllViews()
         val arr = json.optJSONArray("inventories")
+        shown = arr?.toString() ?: ""
+        b.emptyHint.visibility = View.GONE
         if (arr == null || arr.length() == 0) {
             b.emptyHint.text = getString(R.string.no_open_count_note)
             b.emptyHint.visibility = View.VISIBLE

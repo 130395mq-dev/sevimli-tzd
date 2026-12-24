@@ -38,11 +38,21 @@ class RecvRowAdapter(
         val numBold: Boolean,
     )
 
-    private var rows: List<Row> = emptyList()
+    private var rows: MutableList<Row> = mutableListOf()
 
     fun submit(newRows: List<Row>) {
-        rows = newRows
+        rows = newRows.toMutableList()
         notifyDataSetChanged()
+    }
+
+    /**
+     * Bitta qator o'zgardi. 10 000 qatorli sanoqda har skandan keyin butun
+     * ro'yxatni qaytadan tuzish terminalni sekinlashtirardi.
+     */
+    fun update(position: Int, row: Row) {
+        if (position !in rows.indices) return
+        rows[position] = row
+        notifyItemChanged(position)
     }
 
     class VH(item: View) : RecyclerView.ViewHolder(item) {

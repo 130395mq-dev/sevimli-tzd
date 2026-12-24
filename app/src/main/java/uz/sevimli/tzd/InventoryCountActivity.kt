@@ -37,9 +37,19 @@ class InventoryCountActivity : AppCompatActivity() {
 
     companion object {
         /** Bitta so'rovda olinadigan qator soni. Serverdagi chegara 1000. */
-        private const val PAGE = 1000
-        /** Bitta sahifani necha marta qayta so'rash. */
-        private const val PAGE_TRIES = 3
+        /**
+         * Bitta so'rovda yuboriladigan sanalgan qatorlar. Server bitta hujjatga
+         * 1000 tadan ko'pini qabul qilmaydi: ilgari 1000 dan ko'p tovar sanagan
+         * xodim sanog'ini UMUMAN saqlay olmasdi.
+         */
+        private const val SAVE_PART = 1000
+
+        /**
+         * Qoralama shu bitta oqimda yoziladi: minglab qatorli JSON asosiy
+         * oqimda yozilsa ekran har skanda qotib qolardi. Tozalash ham SHU
+         * yerdan o'tadi — kechikkan yozuv tozalangan qoralamani tiriltirmasin.
+         */
+        private val draftIo = java.util.concurrent.Executors.newSingleThreadExecutor()
         /** Qurilmada saqlanadigan qoralama kaliti. */
         private const val DRAFT = "inventory"
         /** Shu sondan ko'p qator sanalgach qoralama tez-tez emas, oralab yoziladi. */
@@ -60,7 +70,14 @@ class InventoryCountActivity : AppCompatActivity() {
     }
 
     private lateinit var b: ActivityInventoryCountBinding
+    /** Faqat asosiy oqimda o'qiladi va almashtiriladi. */
     private val items = mutableListOf<InvItem>()
+    /** Tovar ID -> qator raqami (10 000 qatorda har skanda qidirib o'tirmaslik uchun). */
+    private val indexOf = HashMap<String, Int>()
+    /** Ro'yxat serverning qaysi holatidan yuklangan. */
+    private var loadedUpdated = ""
+    /** Ro'yxat to'liq kelmaguncha skan qabul qilinmaydi. */
+    private var ready = false
 
     private val rowAdapter = RecvRowAdapter { pos ->
         items.getOrNull(pos)?.let { editItem(it) }
@@ -92,7 +109,7 @@ class InventoryCountActivity : AppCompatActivity() {
         val productMoyskladId: String,
         val productType: String,
         val name: String,
-        val expected: Double,
+        var expected: Double,
         var counted: Double = 0.0,
         var added: Double = 0.0,
         var touched: Boolean = false,
@@ -143,13 +160,11 @@ class InventoryCountActivity : AppCompatActivity() {
         b.loading.visibility = View.VISIBLE
         b.btnConfirm.isEnabled = false
         b.btnConfirm.alpha = 0.5f
-        items.clear()
         thread {
             // 1-QADAM: YENGIL TEKSHIRUV.
             // Faqat sarlavha so'raladi (limit=0) - qator soni va hujjatning
-            // MoySklad'dagi `updated` vaqti. Bu bir zumda keladi.
-            val headRes = Api.get(this, "inventory-detail", mapOf(
-                "id" to inventoryId, "limit" to "0"))
+            // serverdagi `updated` vaqti. Bu bir zumda keladi.
+            val headRes = head()
             if (headRes !is ApiResult.Success) {
                 val msg = (headRes as? ApiResult.Error)?.message ?: ""
                 runOnUiThread {
@@ -169,79 +184,44 @@ class InventoryCountActivity : AppCompatActivity() {
             // qurilmadagi nusxa ishlatiladi. Menejer qator qo'shsa yoki
             // boshqa terminal sanoq yozsa `updated` o'zgaradi va kesh
             // avtomatik tashlanadi.
-            var fromCache = false
+            var fresh: List<InvItem>? = null
             if (total > 0 && updated.isNotEmpty()) {
                 val cached = try {
                     LocalDb.get(this).invCacheGet(inventoryId, total, updated)
                 } catch (e: Throwable) { null }
-                if (cached != null) {
-                    addFromJson(cached)
-                    fromCache = true
-                }
+                if (cached != null) fresh = (0 until cached.length())
+                    .mapNotNull { cached.optJSONObject(it) }.map { toItem(it) }
             }
-
-            var failed: String? = null
+            val fromCache = fresh != null
 
             // 3-QADAM: kesh yaramasa - serverdan bo'lib yuklaymiz.
-            if (!fromCache) {
-                var offset = 0
-                var guard = 0
-                while (guard++ < 200) {
-                    // Qisqa uzilish butun yuklashni bekor qilmasin: har
-                    // sahifa uch marta so'raladi.
-                    var r: ApiResult? = null
-                    for (attempt in 1..PAGE_TRIES) {
-                        r = Api.get(this, "inventory-detail", mapOf(
-                            "id" to inventoryId,
-                            "offset" to offset.toString(),
-                            "limit" to PAGE.toString()))
-                        if (r is ApiResult.Success) break
-                        if (attempt < PAGE_TRIES) Thread.sleep(1200L * attempt)
-                    }
-                    if (r !is ApiResult.Success) {
-                        failed = (r as? ApiResult.Error)?.message ?: ""
-                        break
-                    }
-                    addFromJson(r.json.optJSONArray("positions") ?: JSONArray())
-                    val loaded = items.size
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed && total > 0) {
-                            b.progressText.text =
-                                getString(R.string.loading_products_fmt, loaded, total)
-                        }
-                    }
-                    val next = r.json.optInt("next_offset", 0)
-                    if (next <= offset) break
-                    offset = next
-                }
-
-                // Keshga FAQAT to'liq ro'yxat yoziladi. Yarim ro'yxat keshga
-                // tushsa, keyingi ochilishda u to'liq deb qabul qilinardi.
-                if (failed == null && items.size == total && total > 0) {
-                    try {
-                        LocalDb.get(this).invCachePut(
-                            inventoryId, total, updated, store,
-                            items.map { arrayOf<Any>(
-                                it.productMoyskladId, it.productType,
-                                it.name, it.expected, it.counted) })
-                    } catch (_: Throwable) {}
-                }
+            var failed: String? = null
+            var version = updated
+            if (fresh == null) {
+                val res = fetchRows()
+                failed = res.error
+                version = res.updated
+                fresh = res.rows.map { toItem(it) }
+                if (failed == null) cache(fresh, res.updated, store)
             }
 
+            val list = fresh
             val err = failed
-            val cacheUsed = fromCache
+            val ver = version
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 b.loading.visibility = View.GONE
                 if (err != null) {
                     // Yarim kelgan ro'yxat bilan ishlash XAVFLI: skanerlangan
-                    // tovarning qatori yuklanmagan bo'lsa, u YANGI qator deb
-                    // qo'shilib, hujjatda dublikat paydo bo'lardi.
+                    // tovarning qatori yuklanmagan bo'lsa, u hujjatda yo'q deb
+                    // rad etilardi. Shuning uchun ro'yxat bo'sh qoladi.
                     Toast.makeText(this, err, Toast.LENGTH_LONG).show()
-                    items.clear()
+                    setItems(emptyList(), "")
                     renderList()
                     return@runOnUiThread
                 }
+                setItems(list, ver)
+                ready = true
                 b.btnConfirm.isEnabled = true
                 b.btnConfirm.alpha = 1f
                 // Uzilib qolgan sanoq bo'lsa - tiklaymiz.
@@ -259,7 +239,7 @@ class InventoryCountActivity : AppCompatActivity() {
                     Toast.makeText(this,
                         getString(R.string.draft_restored_fmt, back),
                         Toast.LENGTH_LONG).show()
-                } else if (cacheUsed) {
+                } else if (fromCache) {
                     Toast.makeText(this, getString(R.string.from_cache),
                         Toast.LENGTH_SHORT).show()
                 }
@@ -268,22 +248,102 @@ class InventoryCountActivity : AppCompatActivity() {
         }
     }
 
-    /** Serverdan yoki keshdan kelgan qatorlarni ro'yxatga qo'shadi. */
-    private fun addFromJson(arr: JSONArray) {
-        for (i in 0 until arr.length()) {
-            val p = arr.optJSONObject(i) ?: continue
-            items.add(InvItem(
-                productMoyskladId = p.optString("product_moysklad_id"),
-                productType = p.optString("product_type", "product"),
-                name = p.optString("name"),
-                expected = p.optDouble("expected_qty", 0.0),
-                // Hujjatda allaqachon turgan fakt (sanoq davom ettirilsa).
-                // `touched=false` - buni ishchi EMAS, hujjat keltirdi.
-                counted = p.optDouble("counted_qty", 0.0),
-                touched = false,
-                wasInDoc = true,
-            ))
+    private fun head(): ApiResult = Api.get(this, "inventory-detail", mapOf(
+        "id" to inventoryId, "limit" to "0"))
+
+    /** Hamma qatorlar. FON oqimida chaqiriladi. */
+    private fun fetchRows(): InvRows.Result = InvRows.load(
+        get = { offset, limit ->
+            Api.get(this, "inventory-detail", mapOf(
+                "id" to inventoryId,
+                "offset" to offset.toString(),
+                "limit" to limit.toString()))
+        },
+        progress = { loaded, total ->
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && total > 0) {
+                    b.progressText.text =
+                        getString(R.string.loading_products_fmt, loaded, total)
+                }
+            }
+        },
+        changed = getString(R.string.doc_changed_while_loading),
+    )
+
+    /**
+     * Keshga FAQAT to'liq ro'yxat yoziladi. Yarim ro'yxat keshga tushsa,
+     * keyingi ochilishda u to'liq deb qabul qilinardi.
+     */
+    private fun cache(rows: List<InvItem>, updated: String, store: String) {
+        if (rows.isEmpty() || updated.isEmpty()) return
+        try {
+            LocalDb.get(this).invCachePut(inventoryId, rows.size, updated, store,
+                rows.map { arrayOf<Any>(
+                    it.productMoyskladId, it.productType,
+                    it.name, it.expected, it.counted) })
+        } catch (_: Throwable) {}
+    }
+
+    /** Serverdan yoki keshdan kelgan qator. */
+    private fun toItem(p: JSONObject) = InvItem(
+        productMoyskladId = p.optString("product_moysklad_id"),
+        productType = p.optString("product_type", "product"),
+        name = p.optString("name"),
+        expected = p.optDouble("expected_qty", 0.0),
+        // Hujjatda allaqachon turgan fakt (sanoq davom ettirilsa).
+        // `touched=false` - buni ishchi EMAS, hujjat keltirdi.
+        counted = p.optDouble("counted_qty", 0.0),
+        touched = false,
+        wasInDoc = true,
+    )
+
+    private fun setItems(rows: List<InvItem>, updated: String) {
+        items.clear()
+        items.addAll(rows)
+        loadedUpdated = updated
+        indexOf.clear()
+        items.forEachIndexed { i, it2 -> indexOf.getOrPut(it2.productMoyskladId) { i } }
+    }
+
+    /**
+     * SKANERLANGAN TOVAR RO'YXATDA YO'Q. Menejer uni hozirgina kompyuterda
+     * hujjatga qo'shgan bo'lishi mumkin — ilgari xodim hujjatdan chiqib qayta
+     * kirishi kerak edi. Endi hujjat o'zgargan bo'lsa ro'yxat o'zi yangilanadi;
+     * shu safar sanalgan sonlar joyida qoladi.
+     */
+    private fun refreshThenMatch(product: JSONObject) {
+        b.loading.visibility = View.VISIBLE
+        thread {
+            val h = head()
+            val stale = h is ApiResult.Success &&
+                h.json.optString("updated", "") != loadedUpdated
+            val res = if (stale) fetchRows() else null
+            val fresh = if (res != null && res.error == null) res.rows.map { toItem(it) } else null
+            if (fresh != null) cache(fresh, res!!.updated,
+                (h as ApiResult.Success).json.optString("store", "-"))
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                b.loading.visibility = View.GONE
+                if (fresh != null) mergeRows(fresh, res!!.updated)
+                renderList()
+                matchScan(product, refreshed = true)
+            }
         }
+    }
+
+    /** Yangi ro'yxat + shu safar sanalganlari. Eski InvItem obyektlari saqlanadi. */
+    private fun mergeRows(fresh: List<InvItem>, updated: String) {
+        val old = HashMap<String, InvItem>(items.size * 2)
+        for (it2 in items) old.getOrPut(it2.productMoyskladId) { it2 }
+        val rows = fresh.mapTo(ArrayList(fresh.size)) { n ->
+            old.remove(n.productMoyskladId)?.also {
+                it.counted = n.counted; it.expected = n.expected
+            } ?: n
+        }
+        // Menejer hujjatdan olib tashlagan, lekin shu safar sanalgan tovar:
+        // xodimning ishi yo'qolmasin.
+        rows.addAll(old.values.filter { it.added > 0 })
+        setItems(rows, updated)
     }
 
     private fun onScan(code: String) {
@@ -315,15 +375,21 @@ class InventoryCountActivity : AppCompatActivity() {
         }
     }
 
-    private fun matchScan(product: JSONObject) {
+    private fun matchScan(product: JSONObject, refreshed: Boolean = false) {
         if (blockedByPending()) return
         val mid = product.optString("moysklad_id")
+        if (!ready) {
+            ScanFeedback.fail(this)
+            Toast.makeText(this, getString(R.string.list_still_loading), Toast.LENGTH_SHORT).show()
+            return
+        }
         if (mid.isBlank()) {
             ScanFeedback.fail(this)
             Toast.makeText(this, getString(R.string.err_not_in_ms), Toast.LENGTH_SHORT).show()
             return
         }
-        val item = items.find { it.productMoyskladId == mid }
+        val item = indexOf[mid]?.let { items.getOrNull(it) }
+        if (item == null && !refreshed) { refreshThenMatch(product); return }
         if (item == null) {
             // HUJJATDA YO'Q TOVAR SANALMAYDI.
             //
@@ -444,7 +510,7 @@ class InventoryCountActivity : AppCompatActivity() {
                 item.added = round3(item.added + addQty)
                 item.touched = true
                 markDraftDirty()
-                renderList()
+                renderItem(item)
             }
             dialog.dismiss()
         }
@@ -511,28 +577,42 @@ class InventoryCountActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         flushDraft()
+        // Ilova shu yerdan keyin o'ldirilishi mumkin — yozuv tugashini kutamiz.
+        try { draftIo.submit {}.get(3, java.util.concurrent.TimeUnit.SECONDS) }
+        catch (_: Exception) {}
+    }
+
+    private fun clearDraft() {
+        val app = applicationContext
+        draftDirty = false
+        draftIo.execute { DraftStore.clear(app, DRAFT) }
     }
 
     private fun saveDraft() {
-        val counted = items.filter { it.touched }
-        if (counted.isEmpty()) { DraftStore.clear(this, DRAFT); return }
-        val arr = JSONArray()
-        for (it2 in counted) {
-            arr.put(JSONObject().apply {
-                put("id", it2.productMoyskladId)
-                put("t", it2.productType)
-                put("n", it2.name)
-                put("q", it2.added)
-                put("d", it2.wasInDoc)
-            })
+        // Nusxa asosiy oqimda olinadi (tez), JSON va yozish — fonda.
+        val counted = items.filter { it.touched }.map { it.copy() }
+        if (counted.isEmpty()) { clearDraft(); return }
+        val app = applicationContext
+        val inv = inventoryId
+        draftIo.execute {
+            val arr = JSONArray()
+            for (it2 in counted) {
+                arr.put(JSONObject().apply {
+                    put("id", it2.productMoyskladId)
+                    put("t", it2.productType)
+                    put("n", it2.name)
+                    put("q", it2.added)
+                    put("d", it2.wasInDoc)
+                })
+            }
+            DraftStore.save(app, DRAFT, JSONObject().apply {
+                // v=2 - "q" endi SHU SAFAR sanalgan son (ilgari umumiy son edi).
+                // Eski qoralama tiklansa u umumiy sonni USTIGA qo'shib yuborardi.
+                put("v", 2)
+                put("inv", inv)
+                put("lines", arr)
+            }.toString())
         }
-        DraftStore.save(this, DRAFT, JSONObject().apply {
-            // v=2 - "q" endi SHU SAFAR sanalgan son (ilgari umumiy son edi).
-            // Eski qoralama tiklansa u umumiy sonni USTIGA qo'shib yuborardi.
-            put("v", 2)
-            put("inv", inventoryId)
-            put("lines", arr)
-        }.toString())
     }
 
     /** Yuklash tugagach chaqiriladi. Boshqa hujjatning qoralamasi tiklanmaydi. */
@@ -542,14 +622,14 @@ class InventoryCountActivity : AppCompatActivity() {
         if (j.optString("inv") != inventoryId) return 0
         // Eski (6.9.9 va undan oldingi) formatdagi qoralama tiklanmaydi -
         // undagi son umumiy edi, endi esa qo'shiladigan son kerak.
-        if (j.optInt("v", 1) < 2) { DraftStore.clear(this, DRAFT); return 0 }
+        if (j.optInt("v", 1) < 2) { clearDraft(); return 0 }
         val arr = j.optJSONArray("lines") ?: return 0
         var n = 0
         for (i in 0 until arr.length()) {
             val l = arr.optJSONObject(i) ?: continue
             val id = l.optString("id")
             val q = l.optDouble("q", 0.0)
-            val ex = items.find { it.productMoyskladId == id }
+            val ex = indexOf[id]?.let { items.getOrNull(it) }
             if (ex != null) {
                 ex.added = q; ex.touched = true; n++
             }
@@ -561,54 +641,64 @@ class InventoryCountActivity : AppCompatActivity() {
     }
 
     private fun renderList() {
-        var counted = 0
-        val rows = ArrayList<RecvRowAdapter.Row>(items.size)
-        for ((index, item) in items.withIndex()) {
-            // Hujjatda soni bor qator ham "sanalgan" hisoblanadi — u boshqa
-            // qavatda yoki boshqa terminalda sanalgan bo'lishi mumkin.
-            val done = item.touched || item.counted > 0
-            if (done) counted++
+        rowAdapter.submit(items.mapIndexed { i, it2 -> rowOf(i, it2) })
+        renderProgress()
+    }
 
-            val status: String
-            val statusColor: Int
-            when {
-                !item.wasInDoc -> {
-                    status = getString(R.string.not_in_doc_plus)
-                    statusColor = R.color.warning
-                }
-                item.touched -> {
-                    status = getString(R.string.counted_lbl)
-                    statusColor = R.color.brand
-                }
-                // Oldingi saqlashda sanalgan: BELGISI turadi, SONI turmaydi.
-                // Foydalanuvchi talabi: "qayta ochganda o'sha tovarning
-                // sonini emas, 'sanaldi' bo'lib tursin" — son ko'rinib tursa
-                // xodim uni tuzatishi kerakdek tuyuladi.
-                item.counted > 0 -> {
-                    status = getString(R.string.counted_lbl)
-                    statusColor = R.color.text_gray
-                }
-                else -> {
-                    status = ""
-                    statusColor = R.color.text_gray
-                }
+    /** Bitta tovar sanaldi — faqat o'sha qator qayta chiziladi. */
+    private fun renderItem(item: InvItem) {
+        val i = indexOf[item.productMoyskladId]
+        if (i == null || items.getOrNull(i) !== item) { renderList(); return }
+        rowAdapter.update(i, rowOf(i, item))
+        renderProgress()
+    }
+
+    // Hujjatda soni bor qator ham "sanalgan" hisoblanadi — u boshqa
+    // qavatda yoki boshqa terminalda sanalgan bo'lishi mumkin.
+    private fun isDone(item: InvItem) = item.touched || item.counted > 0
+
+    private fun renderProgress() {
+        b.progressText.text =
+            getString(R.string.counted_fmt2, items.count { isDone(it) }, items.size)
+    }
+
+    private fun rowOf(index: Int, item: InvItem): RecvRowAdapter.Row {
+        val status: String
+        val statusColor: Int
+        when {
+            !item.wasInDoc -> {
+                status = getString(R.string.not_in_doc_plus)
+                statusColor = R.color.warning
             }
-
-            rows.add(RecvRowAdapter.Row(
-                num = "${index + 1}",
-                name = item.name,
-                status = status,
-                statusColor = statusColor,
-                // FAQAT shu safar sanalgan son. Hujjatdagi eski son bu yerga
-                // chiqmaydi — yuqoridagi izohga qarang.
-                qty = if (item.touched) trimNum(item.added) else "",
-                qtyColor = if (item.touched) R.color.brand else R.color.text_gray,
-                numColor = if (done) R.color.brand else R.color.text_gray,
-                numBold = item.touched,
-            ))
+            item.touched -> {
+                status = getString(R.string.counted_lbl)
+                statusColor = R.color.brand
+            }
+            // Oldingi saqlashda sanalgan: BELGISI turadi, SONI turmaydi.
+            // Foydalanuvchi talabi: "qayta ochganda o'sha tovarning
+            // sonini emas, 'sanaldi' bo'lib tursin" — son ko'rinib tursa
+            // xodim uni tuzatishi kerakdek tuyuladi.
+            item.counted > 0 -> {
+                status = getString(R.string.counted_lbl)
+                statusColor = R.color.text_gray
+            }
+            else -> {
+                status = ""
+                statusColor = R.color.text_gray
+            }
         }
-        rowAdapter.submit(rows)
-        b.progressText.text = getString(R.string.counted_fmt2, counted, items.size)
+        return RecvRowAdapter.Row(
+            num = "${index + 1}",
+            name = item.name,
+            status = status,
+            statusColor = statusColor,
+            // FAQAT shu safar sanalgan son. Hujjatdagi eski son bu yerga
+            // chiqmaydi — yuqoridagi izohga qarang.
+            qty = if (item.touched) trimNum(item.added) else "",
+            qtyColor = if (item.touched) R.color.brand else R.color.text_gray,
+            numColor = if (isDone(item)) R.color.brand else R.color.text_gray,
+            numBold = item.touched,
+        )
     }
 
     /**
@@ -649,7 +739,7 @@ class InventoryCountActivity : AppCompatActivity() {
                     item.added = v
                     item.touched = true      // 0 kiritilsa ham "sanaldi"
                     markDraftDirty()
-                    renderList()
+                    renderItem(item)
                 }
             }
             .setNegativeButton(getString(R.string.cancel_short), null)
@@ -764,6 +854,10 @@ class InventoryCountActivity : AppCompatActivity() {
             put("key", java.util.UUID.randomUUID().toString())
             put("at", System.currentTimeMillis())
             put("lines", lines)
+            // Katta sanoq bo'lib yuboriladi: "done" — nechta bo'lak yozilib
+            // bo'lgani. Har bo'lakning o'z kaliti bor (kalit-0, kalit-1 …).
+            put("part", SAVE_PART)
+            put("done", 0)
         }
         savePending(pending)
         submit(pending, 1)
@@ -779,6 +873,59 @@ class InventoryCountActivity : AppCompatActivity() {
         if (j.optString("inv") != inventoryId || j.optString("key").isBlank()) return null
         if (j.optJSONArray("lines") == null) return null
         return j
+    }
+
+    /** Nechta bo'lak. Eski (6.11.8 gacha) saqlashda "part" yo'q — bitta. */
+    private fun partCount(p: JSONObject): Int {
+        val size = p.optInt("part", 0)
+        val n = p.getJSONArray("lines").length()
+        return if (size <= 0) 1 else (n + size - 1) / size
+    }
+
+    private fun partLines(p: JSONObject): JSONArray {
+        val all = p.getJSONArray("lines")
+        val size = p.optInt("part", 0)
+        if (size <= 0) return all
+        val from = p.optInt("done", 0) * size
+        val out = JSONArray()
+        for (i in from until minOf(from + size, all.length())) out.put(all.get(i))
+        return out
+    }
+
+    private fun partKey(p: JSONObject): String =
+        if (partCount(p) == 1) p.getString("key")
+        else "${p.getString("key")}-${p.optInt("done", 0)}"
+
+    /** Joriy bo'lak serverda. true — bu oxirgisi edi. */
+    private fun partDone(p: JSONObject): Boolean {
+        val done = p.optInt("done", 0) + 1
+        if (done >= partCount(p)) return true
+        p.put("done", done)
+        savePending(p)
+        return false
+    }
+
+    /**
+     * Server bir necha bo'lakni yozib, keyingisini rad etdi. Yozilganlari
+     * qoralamada qolsa, xodim qayta saqlaganda IKKI MARTA qo'shilardi.
+     */
+    private fun forgetSavedParts(p: JSONObject) {
+        val n = p.optInt("done", 0) * p.optInt("part", 0)
+        if (n <= 0) return
+        val all = p.getJSONArray("lines")
+        for (i in 0 until minOf(n, all.length())) {
+            val l = all.getJSONObject(i)
+            val item = indexOf[l.optString("product_moysklad_id")]
+                ?.let { items.getOrNull(it) } ?: continue
+            val q = l.optDouble("quantity", 0.0)
+            item.counted = round3(item.counted + q)
+            item.added = round3((item.added - q).coerceAtLeast(0.0))
+            item.touched = item.added > 0
+        }
+        draftDirty = true
+        flushDraft()
+        try { LocalDb.get(this).invCacheClear(inventoryId) } catch (_: Throwable) {}
+        renderList()
     }
 
     private fun savePending(p: JSONObject) =
@@ -819,9 +966,14 @@ class InventoryCountActivity : AppCompatActivity() {
             .setMessage(message)
             .setCancelable(false)
             .setPositiveButton(getString(R.string.save_old_done)) { _, _ ->
-                // Sanoq hujjatda bor — qoralama ham, noma'lum so'rov ham keraksiz.
+                // Shu bo'lak hujjatda bor. Qolgan bo'laklari bo'lsa — ular ketadi.
+                if (!partDone(p)) {
+                    if (busy.start(b.btnConfirm)) submit(p, 1)
+                    return@setPositiveButton
+                }
+                // Hammasi yozilgan — qoralama ham, noma'lum so'rov ham keraksiz.
                 clearPending()
-                DraftStore.clear(this, DRAFT)
+                clearDraft()
                 try { LocalDb.get(this).invCacheClear(inventoryId) } catch (_: Throwable) {}
                 finish()
             }
@@ -884,9 +1036,9 @@ class InventoryCountActivity : AppCompatActivity() {
     private fun submit(p: JSONObject, attempt: Int) {
         showSaving(attempt)
         val body = JSONObject().apply {
-            put("client_uuid", p.getString("key"))
+            put("client_uuid", partKey(p))
             put("inventory_id", inventoryId)
-            put("lines", p.getJSONArray("lines"))
+            put("lines", partLines(p))
             put("mode", "add")
         }
         thread {
@@ -896,12 +1048,14 @@ class InventoryCountActivity : AppCompatActivity() {
                 // hujjat keyingi ochilganda hal qilinadi.
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 when (classify(result)) {
-                    Outcome.OK -> {
+                    Outcome.OK -> if (!partDone(p)) {
+                        submit(p, 1)
+                    } else {
                         clearPending()
                         busy.stop(b.btnConfirm)
                         hideSaving()
                         // Serverga yozildi - endi qoralama keraksiz.
-                        DraftStore.clear(this, DRAFT)
+                        clearDraft()
                         // Hujjat serverda o'zgardi - kesh yaroqsiz.
                         try { LocalDb.get(this).invCacheClear(inventoryId) }
                         catch (_: Throwable) {}
@@ -909,15 +1063,16 @@ class InventoryCountActivity : AppCompatActivity() {
                         val name = json.optString("name", getString(R.string.inventory))
                         AlertDialog.Builder(this)
                             .setTitle(getString(R.string.saved_ok))
-                            .setMessage("MoySklad: $name\n\n" +
+                            .setMessage("$name\n\n" +
                                     getString(R.string.not_posted_manager))
                             .setPositiveButton(getString(R.string.ok)) { _, _ -> finish() }
                             .setCancelable(false)
                             .show()
                     }
                     Outcome.REJECTED -> {
-                        // Server aniq rad etdi — hech narsa yozilmagan.
+                        // Server aniq rad etdi — shu bo'lakdan hech narsa yozilmagan.
                         clearPending()
+                        forgetSavedParts(p)
                         busy.stop(b.btnConfirm)
                         hideSaving()
                         AlertDialog.Builder(this)
