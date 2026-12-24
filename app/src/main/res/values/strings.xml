@@ -400,4 +400,6 @@
     <string name="save_old_msg_fmt">%1$s da yuborilgan sanoqning natijasi noma\'lum qolgan.\n\nMoySklad\'da shu hujjatni oching va sanoq yozilganmi — tekshiring.</string>
     <string name="save_old_done">Yozilgan</string>
     <string name="save_old_resend">Yozilmagan — yuborish</string>
+    <string name="doc_changed_while_loading">Hujjat hozir o\'zgaryapti, ro\'yxat to\'liq yuklanmadi. Qayta oching.</string>
+    <string name="list_still_loading">Ro\'yxat hali yuklanmoqda, biroz kuting</string>
 </resources>

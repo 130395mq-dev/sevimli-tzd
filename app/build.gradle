@@ -11,8 +11,8 @@ android {
         applicationId "uz.sevimli.tzd"
         minSdk 21
         targetSdk 34
-        versionCode 100
-        versionName "6.11.8"
+        versionCode 101
+        versionName "6.11.9"
     }
 
     signingConfigs {
@@ -113,6 +113,11 @@ android {
         jvmTarget = '17'
     }
 
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all { maxHeapSize = '2g' }
+    }
+
     buildFeatures {
         viewBinding true
         buildConfig true
@@ -146,4 +151,8 @@ dependencies {
     // core 3.3.0 qo'lda ulanadi.
     implementation('com.journeyapps:zxing-android-embedded:4.3.0') { transitive = false }
     implementation 'com.google.zxing:core:3.3.0'
+
+    // Faqat testlar (APK ga kirmaydi): app/src/test
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.13'
 }
