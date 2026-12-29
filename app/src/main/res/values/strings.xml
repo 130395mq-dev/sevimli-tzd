@@ -27,6 +27,7 @@
     <string name="close">Yopish</string>
     <string name="confirm_move_fmt">%1$s → %2$s\nTashkilot: %3$s\n%4$s ta mahsulot · jami %5$s\nMoySklad\'ga yozilsinmi?</string>
     <string name="confirm_ship_fmt">Mijoz: %1$s\n%2$s ta mahsulot · jami %3$s\nTovar ombordan chiqadi. MoySklad\'ga yozilsinmi?</string>
+    <string name="confirm_ship_sum_fmt">Mijoz: %1$s\n%2$s ta mahsulot · jami %3$s\nSumma: %4$s\nTovar ombordan chiqadi. MoySklad\'ga yozilsinmi?</string>
     <string name="confirm_write_fmt">%1$s ta mahsulot · jami %2$s\nMoySklad\'ga yozilsinmi?</string>
     <string name="confirm_writeoff_fmt">%1$s ta mahsulot · jami %2$s\nTovar hisobdan chiqadi (ombordan kamayadi). MoySklad\'ga yozilsinmi?</string>
     <string name="continue_action">Davom etish</string>
