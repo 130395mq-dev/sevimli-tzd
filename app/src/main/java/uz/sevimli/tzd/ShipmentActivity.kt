@@ -236,6 +236,7 @@ class ShipmentActivity : AppCompatActivity() {
     private fun renderList() {
         b.emptyHint.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
         b.totalCount.text = getString(R.string.total_items_fmt, items.size)
+        b.totalSum.text = sumText()
         // Ro'yxat adapterga beriladi — RecyclerView faqat ko'rinib
         // turgan qatorlarni chizadi (ilgari hammasi qayta yasalardi).
         rowAdapter.submit(items.map { item ->
@@ -271,7 +272,8 @@ class ShipmentActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.shipment_finish_kt))
-            .setMessage(getString(R.string.confirm_ship_fmt, cpName, items.size, trimNum(items.sumOf { it.quantity })))
+            .setMessage(getString(R.string.confirm_ship_sum_fmt, cpName, items.size,
+                trimNum(items.sumOf { it.quantity }), sumText()))
             .setPositiveButton(getString(R.string.finish_ru)) { _, _ -> sendDocument() }
             .setNegativeButton(getString(R.string.cancel_short), null)
             .show()
@@ -352,6 +354,12 @@ class ShipmentActivity : AppCompatActivity() {
             .setPositiveButton(getString(R.string.exit)) { _, _ -> finish() }
             .setNegativeButton(getString(R.string.stay2), null)
             .show()
+    }
+
+    /** Hujjatning jami summasi (sotuv narxi x miqdor), "12 500 so'm" ko'rinishida. */
+    private fun sumText(): String {
+        val sum = Math.round(items.sumOf { it.price * it.quantity })
+        return getString(R.string.sum_fmt, fmt.format(sum))
     }
 
     /** Miqdorni 3 xonagacha yaxlitlaydi (0.1+0.2 kabi "shovqin"ni yo'qotadi). */

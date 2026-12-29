@@ -24,6 +24,7 @@
     <string name="close">Закрыть</string>
     <string name="confirm_move_fmt">%1$s → %2$s\nОрганизация: %3$s\nТоваров: %4$s · всего %5$s\nЗаписать в МойСклад?</string>
     <string name="confirm_ship_fmt">Клиент: %1$s\nТоваров: %2$s · всего %3$s\nТовар спишется со склада. Записать в МойСклад?</string>
+    <string name="confirm_ship_sum_fmt">Клиент: %1$s\nТоваров: %2$s · всего %3$s\nСумма: %4$s\nТовар спишется со склада. Записать в МойСклад?</string>
     <string name="confirm_write_fmt">Товаров: %1$s · всего %2$s\nЗаписать в МойСклад?</string>
     <string name="confirm_writeoff_fmt">Товаров: %1$s · всего %2$s\nТовар будет списан (уменьшится на складе). Записать в МойСклад?</string>
     <string name="continue_action">Продолжить</string>
