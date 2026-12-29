@@ -259,6 +259,8 @@ class ProductSearchActivity : AppCompatActivity() {
                 putExtra("p_price", salePrice)
                 // KIRIM narxi - Приёмка va Возврат поставщику uchun.
                 putExtra("p_buy_price", buyPrice)
+                // ULGURJI (optom) narx - optom filialdagi Отгрузка uchun.
+                putExtra("p_wholesale_price", p.optLong("wholesale_price", 0))
                 putExtra("p_uom", p.optString("uom"))
                 putExtra("p_article", p.optString("article"))
                 putExtra("p_code", p.optString("code"))

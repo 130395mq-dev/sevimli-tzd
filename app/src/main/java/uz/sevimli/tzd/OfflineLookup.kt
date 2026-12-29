@@ -83,6 +83,7 @@ object OfflineLookup {
             .put("name", product.optString("name"))
             .put("price", price)
             .put("buy_price", product.optLong("buy_price", 0))
+            .put("wholesale_price", product.optLong("wholesale_price", 0))
             .put("code", product.optString("code"))
             .put("article", product.optString("article"))
             .put("uom", product.optString("uom"))

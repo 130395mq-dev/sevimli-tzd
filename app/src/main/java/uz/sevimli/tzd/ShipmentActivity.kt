@@ -74,6 +74,9 @@ class ShipmentActivity : AppCompatActivity() {
         b.list.adapter = rowAdapter
         b.list.setHasFixedSize(true)
 
+        // Summa qaysi narxda hisoblanayotgani doim ko'rinib tursin
+        b.sumLabel.text = getString(
+            if (ulgurji) R.string.total_sum_wholesale else R.string.total_sum_retail)
         b.btnBack.setOnClickListener { confirmExit() }
         b.btnFinish.setOnClickListener { finishDocument() }
         // Pastdagi katta tugma — AYNAN o'sha amal. TSD ekrani baland,
@@ -123,7 +126,7 @@ class ShipmentActivity : AppCompatActivity() {
 
     private fun askQuantity(product: JSONObject, code: String) {
         val name = product.optString("name")
-        val price = product.optLong("price", 0)
+        val price = salePrice(product)
         val pmid = product.optString("moysklad_id", product.optString("code"))
         // Qatorlarni ISHONCHLI kalit — mahsulot ID si bo'yicha birlashtiramiz (barcode zaxira).
         // Ilgari NOM bo'yicha ham birlashtirilardi — bir xil nomli turli mahsulotlar
@@ -356,6 +359,21 @@ class ShipmentActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Optom filial terminalimi (Sozlamalar → «Ulgurji narx»). Ekran ochilganda o'qiladi. */
+    private val ulgurji: Boolean by lazy { Config.isUlgurji(this) }
+
+    /**
+     * Отгрузка narxi: optom filialda ULGURJI narx, boshqasida chakana.
+     * Tovarga ulgurji narx qo'yilmagan bo'lsa (0) — chakana narx olinadi.
+     * Shu narx ekranda ham ko'rinadi, hujjatga ham yoziladi.
+     */
+    private fun salePrice(product: JSONObject): Long {
+        val retail = product.optLong("price", 0)
+        if (!ulgurji) return retail
+        val wholesale = product.optLong("wholesale_price", 0)
+        return if (wholesale > 0) wholesale else retail
+    }
+
     /** Hujjatning jami summasi (sotuv narxi x miqdor), "12 500 so'm" ko'rinishida. */
     private fun sumText(): String {
         val sum = Math.round(items.sumOf { it.price * it.quantity })
@@ -377,6 +395,7 @@ class ShipmentActivity : AppCompatActivity() {
         put("name", data.getStringExtra("p_name") ?: "")
         put("barcode", data.getStringExtra("p_barcode") ?: "")
         put("price", data.getLongExtra("p_price", 0))
+        put("wholesale_price", data.getLongExtra("p_wholesale_price", 0))
         put("moysklad_id", data.getStringExtra("p_moysklad_id") ?: "")
         put("uom", data.getStringExtra("p_uom") ?: "")
         put("store_qty", data.getDoubleExtra("p_store_qty", 0.0))
