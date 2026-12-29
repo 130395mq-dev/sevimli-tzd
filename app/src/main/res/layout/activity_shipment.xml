@@ -203,8 +203,9 @@
         android:paddingBottom="12dp">
 
         <TextView
+            android:id="@+id/sumLabel"
             style="@style/J.Sub"
-            android:text="@string/total_sum" />
+            android:text="@string/total_sum_retail" />
 
         <TextView
             android:id="@+id/totalSum"

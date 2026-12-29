@@ -65,6 +65,11 @@ class LocalDb private constructor(ctx: Context) :
         }
         // v3 -> v4: inventarizatsiya hujjati keshi
         if (oldV < 4) createInventoryTables(db)
+        // v4 -> v5: ulgurji (optom) narx ustuni. Eski bazada (v1) jadval yuqorida
+        // yangi ustun bilan yaratilgan bo'lishi mumkin — xato e'tiborsiz qoldiriladi.
+        if (oldV < 5) {
+            try { db.execSQL("ALTER TABLE product ADD COLUMN wholesale_price INTEGER DEFAULT 0") } catch (_: Exception) {}
+        }
     }
 
     /**
@@ -99,7 +104,8 @@ class LocalDb private constructor(ctx: Context) :
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS product (" +
                 "moysklad_id TEXT PRIMARY KEY, name TEXT, code TEXT, article TEXT, " +
-                "price INTEGER, buy_price INTEGER, uom TEXT, store_qty REAL, ms_updated TEXT)"
+                "price INTEGER, buy_price INTEGER, uom TEXT, store_qty REAL, ms_updated TEXT, " +
+                "wholesale_price INTEGER DEFAULT 0)"
         )
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS barcode (" +
@@ -268,8 +274,8 @@ class LocalDb private constructor(ctx: Context) :
         try {
             val pStmt = db.compileStatement(
                 "INSERT OR REPLACE INTO product" +
-                    "(moysklad_id,name,code,article,price,buy_price,uom,store_qty,ms_updated) " +
-                    "VALUES(?,?,?,?,?,?,?,?,?)")
+                    "(moysklad_id,name,code,article,price,buy_price,uom,store_qty,ms_updated,wholesale_price) " +
+                    "VALUES(?,?,?,?,?,?,?,?,?,?)")
             val delBc = db.compileStatement("DELETE FROM barcode WHERE product_id=?")
             val insBc = db.compileStatement(
                 "INSERT OR REPLACE INTO barcode(barcode,product_id,pack_qty) VALUES(?,?,?)")
@@ -287,6 +293,7 @@ class LocalDb private constructor(ctx: Context) :
                 pStmt.bindString(7, p.optString("uom"))
                 pStmt.bindDouble(8, p.optDouble("store_qty", 0.0))
                 pStmt.bindString(9, p.optString("ms_updated"))
+                pStmt.bindLong(10, p.optLong("wholesale_price", 0))
                 pStmt.executeInsert()
 
                 delBc.clearBindings(); delBc.bindString(1, mid); delBc.executeUpdateDelete()
@@ -349,8 +356,9 @@ class LocalDb private constructor(ctx: Context) :
 
     private fun rowToProduct(
         mid: String, name: String, code: String, article: String,
-        price: Long, buyPrice: Long, uom: String, qty: Double
+        price: Long, buyPrice: Long, uom: String, qty: Double, wholesale: Long
     ): JSONObject = JSONObject()
+        .put("wholesale_price", wholesale)
         .put("found", true)
         .put("moysklad_id", mid)
         .put("name", name)
@@ -364,13 +372,13 @@ class LocalDb private constructor(ctx: Context) :
     // O'qish — qulfsiz (WAL tufayli yozish bilan bir vaqtda ishlaydi)
     fun productByBarcode(bc: String): JSONObject? {
         db.rawQuery(
-            "SELECT p.moysklad_id,p.name,p.code,p.article,p.price,p.buy_price,p.uom,p.store_qty,b.pack_qty " +
+            "SELECT p.moysklad_id,p.name,p.code,p.article,p.price,p.buy_price,p.uom,p.store_qty,b.pack_qty,p.wholesale_price " +
                 "FROM barcode b JOIN product p ON p.moysklad_id=b.product_id WHERE b.barcode=? LIMIT 1",
             arrayOf(bc)).use { c ->
             if (!c.moveToFirst()) return null
             val obj = rowToProduct(
                 c.getString(0), c.getString(1), c.getString(2) ?: "", c.getString(3) ?: "",
-                c.getLong(4), c.getLong(5), c.getString(6) ?: "", c.getDouble(7))
+                c.getLong(4), c.getLong(5), c.getString(6) ?: "", c.getDouble(7), c.getLong(9))
             if (!c.isNull(8)) obj.put("pack_qty", c.getDouble(8))
             return obj
         }
@@ -379,12 +387,12 @@ class LocalDb private constructor(ctx: Context) :
     // O'qish — qulfsiz (WAL tufayli yozish bilan bir vaqtda ishlaydi)
     fun productByCodeOrArticle(code: String): JSONObject? {
         db.rawQuery(
-            "SELECT moysklad_id,name,code,article,price,buy_price,uom,store_qty FROM product " +
+            "SELECT moysklad_id,name,code,article,price,buy_price,uom,store_qty,wholesale_price FROM product " +
                 "WHERE code=? OR article=? LIMIT 1", arrayOf(code, code)).use { c ->
             if (!c.moveToFirst()) return null
             return rowToProduct(
                 c.getString(0), c.getString(1), c.getString(2) ?: "", c.getString(3) ?: "",
-                c.getLong(4), c.getLong(5), c.getString(6) ?: "", c.getDouble(7))
+                c.getLong(4), c.getLong(5), c.getString(6) ?: "", c.getDouble(7), c.getLong(8))
         }
     }
 
@@ -411,7 +419,7 @@ class LocalDb private constructor(ctx: Context) :
 
         val rows = ArrayList<JSONObject>()
         db.rawQuery(
-            "SELECT moysklad_id,name,code,article,price,buy_price,uom,store_qty FROM product " +
+            "SELECT moysklad_id,name,code,article,price,buy_price,uom,store_qty,wholesale_price FROM product " +
                 "WHERE $where LIMIT ?",
             args.toTypedArray()).use { c ->
             while (c.moveToNext()) {
@@ -422,6 +430,7 @@ class LocalDb private constructor(ctx: Context) :
                     .put("article", c.getString(3) ?: "")
                     .put("price", c.getLong(4))
                     .put("buy_price", c.getLong(5))
+                    .put("wholesale_price", c.getLong(8))
                     .put("uom", c.getString(6) ?: "")
                     .put("store_qty", c.getDouble(7))
                     .put("barcode", ""))
@@ -478,7 +487,7 @@ class LocalDb private constructor(ctx: Context) :
 
     companion object {
         private const val NAME = "sevimli_local.db"
-        private const val VERSION = 4
+        private const val VERSION = 5
 
         @Volatile
         private var INSTANCE: LocalDb? = null

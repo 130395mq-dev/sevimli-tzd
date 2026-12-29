@@ -242,6 +242,8 @@
     <string name="total_items_fmt">Tovar, jami: %1$s</string>
     <string name="total_items_zero">Tovar, jami: 0</string>
     <string name="total_sum">Jami summa</string>
+    <string name="total_sum_retail">Jami (chakana narxda)</string>
+    <string name="total_sum_wholesale">Jami (ulgurji narxda)</string>
     <string name="tsd" translatable="false">TSD</string>
     <string name="unfinished_continue">Tugallanmagan hujjat bor. Davom etasizmi?</string>
     <string name="unfinished_supply">Yarim qolgan Qabul</string>

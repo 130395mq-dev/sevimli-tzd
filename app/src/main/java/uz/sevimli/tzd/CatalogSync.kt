@@ -21,6 +21,9 @@ object CatalogSync {
     // KELMAYDI — natijada skan har safar serverga borib sekinlashardi.
     // Raqam o'zgarganini ko'rsak — katalogni bir marta to'liq qayta yuklaymiz.
     private const val KEY_REV = "catalog_rev"
+    /** Katalog ULGURJI narx bilan birga to'liq yuklab olinganmi (6.11.10 dan).
+     *  Eski versiya yuklagan katalogda bu narx yo'q — bir marta to'liq qayta olinadi. */
+    private const val KEY_WHOLESALE = "catalog_has_wholesale"
     /** To'liq yuklash yarim qolganini belgilaydi (0 emas — alohida bayroq,
      *  chunki server catalog_rev ni yubormasa KEY_REV=0 ma'noni yo'qotardi). */
     private const val KEY_PARTIAL = "catalog_partial_at"
@@ -178,6 +181,7 @@ object CatalogSync {
             prefs(ctx).edit()
                 .putLong(KEY_PROD_AT, System.currentTimeMillis())
                 .putInt(KEY_REV, first.optInt("catalog_rev", 0))
+                .putBoolean(KEY_WHOLESALE, true)
                 .remove(KEY_PARTIAL)
                 .apply()
             return true
@@ -240,7 +244,8 @@ object CatalogSync {
             val partialAt = prefs(ctx).getLong(KEY_PARTIAL, 0L)
             val partialDue = partialAt > 0L &&
                 System.currentTimeMillis() - partialAt >= PARTIAL_RETRY_MS
-            if (partialDue || (srvRev != 0 && srvRev != myRev)) {
+            val noWholesale = !prefs(ctx).getBoolean(KEY_WHOLESALE, false) && partialAt == 0L
+            if (partialDue || noWholesale || (srvRev != 0 && srvRev != myRev)) {
                 // To'liq yuklash o'z qulfini oladi — avval bunisini bo'shatamiz
                 syncing.set(false)
                 keepLock = false

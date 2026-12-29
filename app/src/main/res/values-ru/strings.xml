@@ -224,6 +224,8 @@
     <string name="total_items_fmt">Товар, всего: %1$s</string>
     <string name="total_items_zero">Товар, всего: 0</string>
     <string name="total_sum">Итого</string>
+    <string name="total_sum_retail">Итого (розница)</string>
+    <string name="total_sum_wholesale">Итого (опт)</string>
     <string name="unfinished_continue">Есть незавершённый документ. Продолжить?</string>
     <string name="unfinished_supply">Незавершённая Приёмка</string>
     <string name="uom">Ед. изм.</string>
