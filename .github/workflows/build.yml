@@ -75,8 +75,12 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: v${{ steps.ver.outputs.name }}-${{ steps.ver.outputs.code }}
+          # Main'dan boshqa shoxda (qo'lda ishga tushirilganda) — SINOV nashri:
+          # "prerelease". Terminallar `releases/latest` ni o'qiydi, u esa
+          # prerelease'ni hisobga olmaydi — parkka yangilanish BORMAYDI.
+          TAG: v${{ steps.ver.outputs.name }}-${{ steps.ver.outputs.code }}${{ github.ref_name != 'main' && github.ref_name != 'master' && '-sinov' || '' }}
           RELEASE_NAME: Sevimli TZD ${{ steps.ver.outputs.name }}
+          SINOV: ${{ github.ref_name != 'main' && github.ref_name != 'master' && '--prerelease --latest=false' || '' }}
         run: |
           set -e
 
@@ -95,7 +99,7 @@ jobs:
             if gh release create "$TAG" \
                  --target "$GITHUB_SHA" \
                  --title "$RELEASE_NAME" \
-                 --generate-notes \
+                 --generate-notes $SINOV \
                  sevimli-tzd.apk \
                  version.json; then
               echo "GitHub Release muvaffaqiyatli yaratildi: $TAG"
