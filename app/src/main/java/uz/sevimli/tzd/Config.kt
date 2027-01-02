@@ -25,7 +25,7 @@ object Config {
     private const val KEY_ORG_NAME = "org_name"
 
     // Standart qiymatlar (birinchi o'rnatishda)
-    private const val DEFAULT_BASE_URL = "https://web-production-e3caa.up.railway.app"
+    private const val DEFAULT_BASE_URL = ServerSwitch.JAMLOV_URL
     // Xavfsizlik: qat'iy kodlangan haqiqiy token OLIB TASHLANDI. Sozlanmagan
     // o'rnatishlar avtomatik autentifikatsiya qilinmasin — Setup ekraniga tushsin.
     private const val DEFAULT_TOKEN = ""
@@ -34,8 +34,11 @@ object Config {
     @Volatile
     private var cached: SharedPreferences? = null
 
-    fun baseUrl(ctx: Context): String =
-        prefs(ctx).getString(KEY_BASE_URL, DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
+    fun baseUrl(ctx: Context): String {
+        val saved = prefs(ctx).getString(KEY_BASE_URL, DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
+        // Faqat ma'lum manzillar (eski versiyalardan qolgan boshqa qiymat — standartga qaytadi)
+        return if (saved == ServerSwitch.ERP_URL) saved else DEFAULT_BASE_URL
+    }
 
     fun token(ctx: Context): String =
         prefs(ctx).getString(KEY_TOKEN, DEFAULT_TOKEN) ?: DEFAULT_TOKEN
@@ -46,12 +49,15 @@ object Config {
     fun storeName(ctx: Context): String? =
         prefs(ctx).getString(KEY_STORE_NAME, null)
 
-    // Xavfsizlik: faqat https qabul qilinadi. http (yoki noto'g'ri) URL berilsa —
-    // e'tiborsiz qoldirib, standart https base url'ga qaytamiz.
-    fun setBaseUrl(ctx: Context, url: String) {
+    // Xavfsizlik: server manzili FAQAT ikkita ma'lum manzildan biri bo'lishi mumkin
+    // (Jamlov serveri yoki Sevimli ERP — ServerSwitch). Boshqa har qanday qiymat
+    // rad etiladi: token begona manzilga ketib qolmasin.
+    // commit() — apply() emas: manzil almashgani diskka yozilgani aniq bo'lsin
+    // (ko'chishdan keyin mahalliy katalog tozalanadi).
+    fun setBaseUrl(ctx: Context, url: String): Boolean {
         val cleaned = url.trim().trimEnd('/')
-        val safe = if (cleaned.startsWith("https://")) cleaned else DEFAULT_BASE_URL
-        prefs(ctx).edit().putString(KEY_BASE_URL, safe).apply()
+        if (cleaned != ServerSwitch.JAMLOV_URL && cleaned != ServerSwitch.ERP_URL) return false
+        return prefs(ctx).edit().putString(KEY_BASE_URL, cleaned).commit()
     }
 
     fun setToken(ctx: Context, token: String) =

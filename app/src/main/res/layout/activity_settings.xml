@@ -171,6 +171,16 @@
                 android:textColor="@color/warning"
                 android:textSize="14sp"
                 android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/serverLink"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="28dp"
+                android:padding="10dp"
+                android:gravity="center"
+                android:textColor="#9BB3A7"
+                android:textSize="12sp" />
         </LinearLayout>
     </ScrollView>
 

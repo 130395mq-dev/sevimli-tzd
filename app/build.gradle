@@ -11,8 +11,8 @@ android {
         applicationId "uz.sevimli.tzd"
         minSdk 21
         targetSdk 34
-        versionCode 101
-        versionName "6.11.9"
+        versionCode 110
+        versionName "6.12.0"
     }
 
     signingConfigs {

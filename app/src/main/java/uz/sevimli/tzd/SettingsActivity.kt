@@ -97,6 +97,7 @@ class SettingsActivity : AppCompatActivity() {
 
         // Bo'limlar yig'ilgan holda turadi — kerakligi bosilganda ochiladi.
         // Yangi ekran YO'Q, navigatsiya o'zgarmadi: hammasi shu ekranда.
+        renderServerLink()
         section(b.rowFn, b.boxFn, b.arrFn)
         section(b.rowDev, b.boxDev, b.arrDev)
         section(b.rowOrg, b.boxOrg, b.arrOrg)
@@ -140,6 +141,58 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /** "Server: Jamlov · almashtirish" havolasi (favqulodda qo'lda almashtirish). */
+    private fun renderServerLink() {
+        val cur = ServerSwitch.current(this)
+        b.serverLink.text = getString(R.string.server_link_fmt, ServerSwitch.label(cur))
+        b.serverLink.setOnClickListener { askServerSwitch() }
+    }
+
+    /**
+     * QO'LDA server almashtirish. Odatda kerak emas — terminal o'zi ko'chadi
+     * (ServerSwitch.check). Bu yo'l faqat hozirgi server umuman ishlamay qolgan
+     * holat uchun. Login-parol KO'CHILADIGAN serverda tekshiriladi.
+     */
+    private fun askServerSwitch() {
+        val cur = ServerSwitch.current(this)
+        val target = if (cur == ServerSwitch.ERP) ServerSwitch.JAMLOV else ServerSwitch.ERP
+        val login = b.inLogin.text.toString().trim()
+        val password = b.inPassword.text.toString()
+        if (login.isEmpty() || password.isEmpty()) {
+            showLoginError(getString(R.string.server_enter_target_login_fmt, ServerSwitch.label(target)))
+            return
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle(getString(R.string.server_switch_title))
+            .setMessage(getString(R.string.server_switch_confirm_fmt,
+                ServerSwitch.label(cur), ServerSwitch.label(target)))
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.server_switch_yes) { _, _ ->
+                b.loginError.visibility = View.GONE
+                b.loading.visibility = View.VISIBLE
+                b.btnLogin.isEnabled = false
+                thread {
+                    val r = ServerSwitch.manual(this, target, login, password)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        b.loading.visibility = View.GONE
+                        b.btnLogin.isEnabled = true
+                        when (r) {
+                            is ServerSwitch.Outcome.Switched -> {
+                                renderServerLink()
+                                Toast.makeText(this, getString(R.string.server_switched_fmt,
+                                    ServerSwitch.label(r.target), r.storeName), Toast.LENGTH_LONG).show()
+                                finish()
+                            }
+                            is ServerSwitch.Outcome.Failed -> showLoginError(r.message)
+                            else -> {}
+                        }
+                    }
+                }
+            }
+            .show()
     }
 
     private fun showLoginError(msg: String) {

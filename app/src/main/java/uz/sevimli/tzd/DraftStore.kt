@@ -21,6 +21,10 @@ object DraftStore {
     fun has(ctx: Context, type: String): Boolean =
         !prefs(ctx).getString(type, null).isNullOrBlank()
 
+    /** Biror turdagi yarim qolgan hujjat bormi (server almashishidan oldin tekshiriladi). */
+    fun any(ctx: Context): Boolean =
+        prefs(ctx).all.values.any { (it as? String)?.isNotBlank() == true }
+
     fun clear(ctx: Context, type: String) =
         prefs(ctx).edit().remove(type).apply()
 

@@ -151,7 +151,7 @@ class MenuActivity : AppCompatActivity() {
     private val syncTick = object : Runnable {
         override fun run() {
             thread {
-                CatalogSync.autoRefresh(this@MenuActivity)
+                if (!checkServer()) CatalogSync.autoRefresh(this@MenuActivity)
                 runOnUiThread { checkAccess() }
             }
             syncHandler.postDelayed(this, 2 * 60 * 1000L)
@@ -166,7 +166,7 @@ class MenuActivity : AppCompatActivity() {
         updateStatus()
         flushQueue(manual = false)
         refreshNotices()
-        thread { CatalogSync.autoRefresh(this) }
+        thread { if (!checkServer()) CatalogSync.autoRefresh(this) }
         // Obuna holati: to'xtatilgan/muddati tugagan bo'lsa — bloklash ekrani.
         //
         // ILGARI: bu so'rov HAR ekran qaytishida ketardi. Hujjat yaratib
@@ -186,6 +186,51 @@ class MenuActivity : AppCompatActivity() {
         // davriy avto-yangilashni yoqamiz
         syncHandler.removeCallbacks(syncTick)
         syncHandler.postDelayed(syncTick, 2 * 60 * 1000L)
+    }
+
+    /** "Ko'chish kutyapti" eslatmasi oxirgi marta qachon ko'rsatilgan. */
+    private var lastWaitNoticeAt = 0L
+
+    /**
+     * Terminal qaysi serverda ishlashi kerakligini tekshiradi (ServerSwitch) va
+     * kerak bo'lsa ko'chadi. FON oqimida chaqiriladi. true — ko'chdi (katalog
+     * sinxini ServerSwitch o'zi boshlagan, bu yerda takrorlash shart emas).
+     */
+    private fun checkServer(): Boolean {
+        val r = try { ServerSwitch.check(this) } catch (_: Throwable) { ServerSwitch.Outcome.None }
+        when (r) {
+            is ServerSwitch.Outcome.Switched -> {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    buildGrid()
+                    updateStatus()
+                    refreshNotices()
+                    try {
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle(getString(R.string.server_switched_title))
+                            .setMessage(getString(R.string.server_switched_fmt,
+                                ServerSwitch.label(r.target), r.storeName))
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show()
+                    } catch (_: Exception) {}
+                }
+                return true
+            }
+            is ServerSwitch.Outcome.Waiting -> {
+                // Har 10 daqiqada bir marta eslatamiz — ishga xalaqit bermasin.
+                val now = System.currentTimeMillis()
+                if (now - lastWaitNoticeAt > 10 * 60 * 1000L) {
+                    lastWaitNoticeAt = now
+                    val msg = ServerSwitch.waitingText(this, r)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            else -> {}
+        }
+        return false
     }
 
     override fun onPause() {

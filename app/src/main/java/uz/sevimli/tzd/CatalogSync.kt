@@ -305,6 +305,26 @@ object CatalogSync {
         syncProductsDelta(ctx)
     }
 
+    /**
+     * SERVER ALMASHDI (ServerSwitch): mahalliy nusxa butunlay tozalanadi.
+     *
+     * Ikki serverda tovar va kontragent raqamlari boshqa. Eski nusxa qolsa,
+     * skanerlangan tovar eski serverning raqami bilan hujjatga tushardi.
+     * Sinx belgilari ham o'chiriladi — keyingi `autoRefresh` katalogni noldan yuklaydi.
+     */
+    fun reset(ctx: Context) {
+        prefs(ctx).edit().clear().commit()
+        try {
+            val db = LocalDb.get(ctx)
+            db.clearProducts()
+            db.replaceCounterparties(org.json.JSONArray())
+            db.invCacheClearAll()
+        } catch (_: Throwable) {
+            // Baza tozalanmasa ham belgilar o'chdi: katalog reviziyasi farq qilgani uchun
+            // keyingi sinx uni baribir to'liq qayta yuklaydi.
+        }
+    }
+
     // ---------- Holat ----------
 
     fun productsSyncedAt(ctx: Context): Long = prefs(ctx).getLong(KEY_PROD_AT, 0L)

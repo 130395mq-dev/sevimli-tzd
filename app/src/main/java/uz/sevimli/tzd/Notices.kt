@@ -41,6 +41,12 @@ object Notices {
 
     fun last(): Data = cached
 
+    /** Server almashdi — eski serverning sonlari ko'rsatilmasin. */
+    fun invalidate() {
+        cached = Data()
+        cachedAt = 0L
+    }
+
     /**
      * Serverdan sonlarni oladi. FON oqimida chaqiring.
      * Sklad tanlanmagan bo'lsa so'rov yubormaydi.
