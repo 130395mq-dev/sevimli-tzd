@@ -401,4 +401,17 @@
     <string name="save_old_msg_fmt">%1$s da yuborilgan sanoqning natijasi noma\'lum qolgan.\n\nMoySklad\'da shu hujjatni oching va sanoq yozilganmi — tekshiring.</string>
     <string name="save_old_done">Yozilgan</string>
     <string name="save_old_resend">Yozilmagan — yuborish</string>
+    <!-- Server almashtirish (Jamlov <-> Sevimli ERP) -->
+    <string name="server_switched_title">Server almashdi</string>
+    <string name="server_switched_fmt">Terminal endi «%1$s» bilan ishlaydi.\nOmbor: %2$s\n\nTovarlar ro\'yxati qayta yuklanmoqda, bir necha daqiqa kuting.</string>
+    <string name="server_wait_fmt">«%1$s»ga o\'tish kutyapti. %2$s</string>
+    <string name="server_wait_pending_fmt">Yuborilmagan hujjat: %1$d ta.</string>
+    <string name="server_wait_drafts">Yarim qolgan hujjatni yakunlang yoki bekor qiling.</string>
+    <string name="server_no_store">Bu terminalga yangi serverda ombor biriktirilmagan.</string>
+    <string name="server_busy">Almashtirish ketyapti, kuting.</string>
+    <string name="server_link_fmt">Server: %1$s · almashtirish</string>
+    <string name="server_switch_title">Serverni almashtirish</string>
+    <string name="server_switch_confirm_fmt">Hozir: «%1$s». Terminal «%2$s»ga o\'tkazilsinmi?\n\nBu faqat boshqaruvchi ko\'rsatmasi bilan qilinadi.</string>
+    <string name="server_switch_yes">O\'tkazish</string>
+    <string name="server_enter_target_login_fmt">Avval «%1$s» login va parolini kiriting, keyin shu yozuvni bosing.</string>
 </resources>

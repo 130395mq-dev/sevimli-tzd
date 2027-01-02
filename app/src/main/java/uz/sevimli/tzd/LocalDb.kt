@@ -190,6 +190,14 @@ class LocalDb private constructor(ctx: Context) :
         } catch (_: Exception) {}
     }
 
+    /** Hamma sanoq keshi (server almashganda — sanoq raqamlari boshqa serverniki). */
+    fun invCacheClearAll() {
+        try {
+            db.execSQL("DELETE FROM inv_pos")
+            db.execSQL("DELETE FROM inv_head")
+        } catch (_: Exception) {}
+    }
+
     // ---------------- Kontragentlar ----------------
 
     @Synchronized
